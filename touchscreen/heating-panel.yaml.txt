@@ -1,0 +1,479 @@
+# Wall touchscreen for the three heating zones.
+#
+# Board: Waveshare ESP32-S3-Touch-LCD-4.3B (800x480, 7-36 V DC or USB-C).
+# It changes the same Home Assistant targets as the phone. It does not switch
+# the boiler or the valves, so the heat keeps running if this screen fails.
+#
+# Entity names match virtual_thermostat.yaml. Temperatures are assumed to be in
+# degrees Fahrenheit. See README.md for setup.
+
+substitutions:
+  step: "1.0"          # degrees per tap
+  lowest: "45.0"       # the screen will not go below or above these,
+  highest: "80.0"      # or outside the limits set in Home Assistant
+
+esphome:
+  name: heating-panel
+  friendly_name: Heating Panel
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+api:
+  encryption:
+    key: !secret heating_panel_api_key
+  reboot_timeout: 0s   # keep showing the last readings while Home Assistant is down
+
+ota:
+  - platform: esphome
+    password: !secret heating_panel_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+i2c:
+  sda: 8
+  scl: 9
+
+# This expander also resets the display. Do not switch its backlight pin while
+# the screen is running: https://github.com/esphome/esphome/issues/18014
+ch422g:
+
+display:
+  - platform: mipi_rgb
+    model: ESP32-S3-TOUCH-LCD-4.3
+    id: panel_display
+    update_interval: never
+    auto_clear_enabled: false
+
+touchscreen:
+  - platform: gt911
+    id: panel_touch
+    display: panel_display
+    interrupt_pin: 4
+    reset_pin:
+      ch422g:
+      number: 1
+
+globals:
+  # A target the person has tapped that Home Assistant has not confirmed yet.
+  - id: pending
+    type: float[3]
+    initial_value: '{NAN, NAN, NAN}'
+  - id: ha_online
+    type: bool
+    initial_value: 'false'
+  - id: rejected
+    type: bool
+    initial_value: 'false'
+
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            api.connected:
+              state_subscription_only: true
+          then:
+            - lambda: |-
+                if (!id(ha_online)) { id(ha_online) = true; id(redraw).execute(); }
+          else:
+            - lambda: |-
+                if (id(ha_online)) { id(ha_online) = false; id(redraw).execute(); }
+
+sensor:
+  # Basement
+  - platform: homeassistant
+    id: basement_target
+    entity_id: input_number.basement_temperature_target
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: basement_min
+    entity_id: input_number.basement_temperature_target
+    attribute: min
+  - platform: homeassistant
+    id: basement_max
+    entity_id: input_number.basement_temperature_target
+    attribute: max
+  - platform: homeassistant
+    id: basement_temp_1
+    entity_id: sensor.basement_temperature_sensor_temperature_3
+    on_value:
+      - script.execute: redraw
+  # First Floor
+  - platform: homeassistant
+    id: first_target
+    entity_id: input_number.first_floor_temperature_target
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: first_min
+    entity_id: input_number.first_floor_temperature_target
+    attribute: min
+  - platform: homeassistant
+    id: first_max
+    entity_id: input_number.first_floor_temperature_target
+    attribute: max
+  - platform: homeassistant
+    id: first_temp_1
+    entity_id: sensor.dining_room_temperature_sensor_temperature_3
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: first_temp_2
+    entity_id: sensor.kitchen_temperature_sensor_temperature_3
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: first_temp_3
+    entity_id: sensor.living_room_temperature_sensor_temperature
+    on_value:
+      - script.execute: redraw
+  # Second Floor
+  - platform: homeassistant
+    id: second_target
+    entity_id: input_number.second_floor_temperature_target
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: second_min
+    entity_id: input_number.second_floor_temperature_target
+    attribute: min
+  - platform: homeassistant
+    id: second_max
+    entity_id: input_number.second_floor_temperature_target
+    attribute: max
+  - platform: homeassistant
+    id: second_temp_1
+    entity_id: sensor.ewelink_th01_temperature_2
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: second_temp_2
+    entity_id: sensor.ewelink_th01_temperature
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: second_temp_3
+    entity_id: sensor.nursery_temperature_sensor_temperature
+    on_value:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: second_temp_4
+    entity_id: sensor.east_bedroom_temperature_sensor_temperature
+    on_value:
+      - script.execute: redraw
+
+binary_sensor:
+  # The relays, used only to show which zones are heating.
+  - platform: homeassistant
+    id: basement_relay
+    entity_id: light.boiler_relay_bank_light_3
+    on_state:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: first_relay
+    entity_id: light.boiler_relay_bank_light_2
+    on_state:
+      - script.execute: redraw
+  - platform: homeassistant
+    id: second_relay
+    entity_id: light.boiler_relay_bank_light
+    on_state:
+      - script.execute: redraw
+
+text_sensor:
+  - platform: homeassistant
+    id: heat_mode
+    entity_id: input_select.heat_modes
+    on_value:
+      - script.execute: redraw
+
+script:
+  - id: adjust
+    parameters:
+      zone: int
+      direction: int
+    then:
+      - lambda: |-
+          if (!id(ha_online)) return;
+          const float targets[] = {id(basement_target).state, id(first_target).state, id(second_target).state};
+          const float mins[] = {id(basement_min).state, id(first_min).state, id(second_min).state};
+          const float maxes[] = {id(basement_max).state, id(first_max).state, id(second_max).state};
+          float value = std::isnan(id(pending)[zone]) ? targets[zone] : id(pending)[zone];
+          if (std::isnan(value)) return;  // the target is unavailable
+          // fmax and fmin ignore a limit that has not arrived
+          const float low = fmaxf(${lowest}f, mins[zone]);
+          const float high = fminf(${highest}f, maxes[zone]);
+          float next = value + direction * ${step}f;
+          // A target already past a limit can come back, but never go further.
+          if (direction > 0 && next > high) next = fmaxf(value, high);
+          if (direction < 0 && next < low) next = fminf(value, low);
+          if (next == value) return;
+          id(rejected) = false;
+          id(pending)[zone] = next;
+          id(redraw).execute();
+          if (zone == 0) id(send_basement).execute();
+          if (zone == 1) id(send_first).execute();
+          if (zone == 2) id(send_second).execute();
+
+  # Waits until the tapping stops, sends one change, then checks that
+  # Home Assistant really took it.
+  - id: send_basement
+    mode: restart
+    then:
+      - delay: 1s
+      - homeassistant.action:
+          action: input_number.set_value
+          data:
+            entity_id: input_number.basement_temperature_target
+            value: !lambda 'return str_sprintf("%.1f", id(pending)[0]);'
+      - wait_until:
+          condition:
+            lambda: 'return std::abs(id(basement_target).state - id(pending)[0]) < 0.05f;'
+          timeout: 5s
+      - lambda: |-
+          id(rejected) = !(std::abs(id(basement_target).state - id(pending)[0]) < 0.05f);
+          id(pending)[0] = NAN;
+      - script.execute: redraw
+
+  # Waits until the tapping stops, sends one change, then checks that
+  # Home Assistant really took it.
+  - id: send_first
+    mode: restart
+    then:
+      - delay: 1s
+      - homeassistant.action:
+          action: input_number.set_value
+          data:
+            entity_id: input_number.first_floor_temperature_target
+            value: !lambda 'return str_sprintf("%.1f", id(pending)[1]);'
+      - wait_until:
+          condition:
+            lambda: 'return std::abs(id(first_target).state - id(pending)[1]) < 0.05f;'
+          timeout: 5s
+      - lambda: |-
+          id(rejected) = !(std::abs(id(first_target).state - id(pending)[1]) < 0.05f);
+          id(pending)[1] = NAN;
+      - script.execute: redraw
+
+  # Waits until the tapping stops, sends one change, then checks that
+  # Home Assistant really took it.
+  - id: send_second
+    mode: restart
+    then:
+      - delay: 1s
+      - homeassistant.action:
+          action: input_number.set_value
+          data:
+            entity_id: input_number.second_floor_temperature_target
+            value: !lambda 'return str_sprintf("%.1f", id(pending)[2]);'
+      - wait_until:
+          condition:
+            lambda: 'return std::abs(id(second_target).state - id(pending)[2]) < 0.05f;'
+          timeout: 5s
+      - lambda: |-
+          id(rejected) = !(std::abs(id(second_target).state - id(pending)[2]) < 0.05f);
+          id(pending)[2] = NAN;
+      - script.execute: redraw
+
+  - id: redraw
+    then:
+      - lambda: |-
+          const bool online = id(ha_online);
+          const bool mode_known = id(heat_mode).has_state();
+          const std::string mode = id(heat_mode).state;
+          const bool heat_allowed = mode == "Heat" || mode == "Heat & Cool";
+          auto average = [](std::initializer_list<float> values) {
+            float sum = 0; int count = 0;
+            for (float v : values) if (!std::isnan(v)) { sum += v; count++; }
+            return count ? sum / count : NAN;
+          };
+          auto draw = [&](int zone, float now, float target, bool heating, lv_obj_t *now_l, lv_obj_t *target_l, lv_obj_t *state_l, lv_obj_t *idle_l) {
+            const bool waiting = !std::isnan(id(pending)[zone]);
+            const float shown = waiting ? id(pending)[zone] : target;
+            const std::string now_s = std::isnan(now) ? "--" : str_sprintf("%.1f\u00B0", now);
+            lv_label_set_text(now_l, now_s.c_str());
+            lv_label_set_text(idle_l, now_s.c_str());
+            lv_label_set_text(target_l, std::isnan(shown) ? "--" : str_sprintf("%g\u00B0", shown).c_str());
+            lv_obj_set_style_text_color(target_l, lv_color_hex(waiting ? 0xF2C14E : 0xFFFFFF), LV_PART_MAIN);
+            lv_label_set_text(state_l, !online ? "" : waiting ? "Saving" : std::isnan(now) ? "No reading" : heating ? "Heating" : "Idle");
+            lv_obj_set_style_text_color(state_l, lv_color_hex(heating && online ? 0xFF8C42 : 0x9AA5B1), LV_PART_MAIN);
+          };
+          draw(0, average({id(basement_temp_1).state}), id(basement_target).state,
+             id(basement_relay).state, id(basement_now_label), id(basement_target_label), id(basement_state_label), id(basement_idle_label));
+          draw(1, average({id(first_temp_1).state, id(first_temp_2).state, id(first_temp_3).state}), id(first_target).state,
+             id(first_relay).state, id(first_now_label), id(first_target_label), id(first_state_label), id(first_idle_label));
+          draw(2, average({id(second_temp_1).state, id(second_temp_2).state, id(second_temp_3).state, id(second_temp_4).state}), id(second_target).state,
+             id(second_relay).state, id(second_now_label), id(second_target_label), id(second_state_label), id(second_idle_label));
+          const char *banner = "";
+          if (!online) banner = "No connection to Home Assistant. Changes are paused.";
+          else if (id(rejected)) banner = "Home Assistant did not accept that change.";
+          else if (mode_known && !heat_allowed) banner = "Heat is turned off in Home Assistant.";
+          lv_label_set_text(id(banner_label), banner);
+
+lvgl:
+  displays:
+    - panel_display
+  touchscreens:
+    - panel_touch
+  buffer_size: 100%
+  bg_color: 0x0D1117
+  text_color: 0xFFFFFF
+  on_boot:
+    - script.execute: redraw
+  on_idle:
+    - timeout: 120s
+      then:
+        - lvgl.page.show: idle_page
+  style_definitions:
+    - id: card
+      bg_color: 0x161B22
+      border_width: 0
+      radius: 16
+      pad_all: 0
+    - id: key
+      bg_color: 0x2D3947
+      radius: 14
+      shadow_width: 0
+  pages:
+    - id: main_page
+      bg_color: 0x0D1117
+      widgets:
+        - label: {id: banner_label, align: top_mid, y: 18, text: "", text_font: montserrat_20, text_color: 0xF2C14E}
+
+        # Basement
+        - obj:
+            x: 12
+            y: 60
+            width: 252
+            height: 408
+            styles: card
+            scrollable: false
+            widgets:
+              - label: {align: top_mid, y: 14, text: "Basement", text_font: montserrat_24, text_color: 0xC9D1D9}
+              - label: {id: basement_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48}
+              - label: {id: basement_state_label, align: top_mid, y: 122, text: "", text_font: montserrat_20}
+              - label: {align: top_mid, y: 178, text: "Set to", text_font: montserrat_18, text_color: 0x9AA5B1}
+              - label: {id: basement_target_label, align: top_mid, y: 206, text: "--", text_font: montserrat_48}
+              - button:
+                  align: bottom_left
+                  x: 14
+                  y: -14
+                  width: 104
+                  height: 100
+                  styles: key
+                  on_click:
+                    - script.execute: {id: adjust, zone: 0, direction: -1}
+                  widgets:
+                    - label: {align: center, text: "\uF068", text_font: montserrat_36}
+              - button:
+                  align: bottom_right
+                  x: -14
+                  y: -14
+                  width: 104
+                  height: 100
+                  styles: key
+                  on_click:
+                    - script.execute: {id: adjust, zone: 0, direction: 1}
+                  widgets:
+                    - label: {align: center, text: "\uF067", text_font: montserrat_36}
+
+        # First Floor
+        - obj:
+            x: 274
+            y: 60
+            width: 252
+            height: 408
+            styles: card
+            scrollable: false
+            widgets:
+              - label: {align: top_mid, y: 14, text: "First Floor", text_font: montserrat_24, text_color: 0xC9D1D9}
+              - label: {id: first_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48}
+              - label: {id: first_state_label, align: top_mid, y: 122, text: "", text_font: montserrat_20}
+              - label: {align: top_mid, y: 178, text: "Set to", text_font: montserrat_18, text_color: 0x9AA5B1}
+              - label: {id: first_target_label, align: top_mid, y: 206, text: "--", text_font: montserrat_48}
+              - button:
+                  align: bottom_left
+                  x: 14
+                  y: -14
+                  width: 104
+                  height: 100
+                  styles: key
+                  on_click:
+                    - script.execute: {id: adjust, zone: 1, direction: -1}
+                  widgets:
+                    - label: {align: center, text: "\uF068", text_font: montserrat_36}
+              - button:
+                  align: bottom_right
+                  x: -14
+                  y: -14
+                  width: 104
+                  height: 100
+                  styles: key
+                  on_click:
+                    - script.execute: {id: adjust, zone: 1, direction: 1}
+                  widgets:
+                    - label: {align: center, text: "\uF067", text_font: montserrat_36}
+
+        # Second Floor
+        - obj:
+            x: 536
+            y: 60
+            width: 252
+            height: 408
+            styles: card
+            scrollable: false
+            widgets:
+              - label: {align: top_mid, y: 14, text: "Second Floor", text_font: montserrat_24, text_color: 0xC9D1D9}
+              - label: {id: second_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48}
+              - label: {id: second_state_label, align: top_mid, y: 122, text: "", text_font: montserrat_20}
+              - label: {align: top_mid, y: 178, text: "Set to", text_font: montserrat_18, text_color: 0x9AA5B1}
+              - label: {id: second_target_label, align: top_mid, y: 206, text: "--", text_font: montserrat_48}
+              - button:
+                  align: bottom_left
+                  x: 14
+                  y: -14
+                  width: 104
+                  height: 100
+                  styles: key
+                  on_click:
+                    - script.execute: {id: adjust, zone: 2, direction: -1}
+                  widgets:
+                    - label: {align: center, text: "\uF068", text_font: montserrat_36}
+              - button:
+                  align: bottom_right
+                  x: -14
+                  y: -14
+                  width: 104
+                  height: 100
+                  styles: key
+                  on_click:
+                    - script.execute: {id: adjust, zone: 2, direction: 1}
+                  widgets:
+                    - label: {align: center, text: "\uF067", text_font: montserrat_36}
+
+    # Shown after two minutes without a touch. The first touch only wakes the screen.
+    - id: idle_page
+      bg_color: 0x000000
+      on_click:
+        - lvgl.page.show: main_page
+      widgets:
+        - label: {id: basement_idle_label, align: center, x: -262, y: -10, text: "--", text_font: montserrat_36, text_color: 0x4A5561}
+        - label: {align: center, x: -262, y: 40, text: "Basement", text_font: montserrat_18, text_color: 0x38414A}
+        - label: {id: first_idle_label, align: center, x: 0, y: -10, text: "--", text_font: montserrat_36, text_color: 0x4A5561}
+        - label: {align: center, x: 0, y: 40, text: "First Floor", text_font: montserrat_18, text_color: 0x38414A}
+        - label: {id: second_idle_label, align: center, x: 262, y: -10, text: "--", text_font: montserrat_36, text_color: 0x4A5561}
+        - label: {align: center, x: 262, y: 40, text: "Second Floor", text_font: montserrat_18, text_color: 0x38414A}
