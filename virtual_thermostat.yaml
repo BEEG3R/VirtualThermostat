@@ -14,6 +14,10 @@ cooler_module:
   module: cooler
   global: true
 
+alerts_module:
+  module: alerts
+  global: true
+
 zone_module:
   module: zone
   global: true
@@ -28,7 +32,11 @@ virtual_thermostat:
   dependencies:
     - heat_mode_enum
     - zone_module
+    - sensor_module
+    - alerts_module
   poll_interval_seconds: 60
+  # phone alerts, for example notify/mobile_app_your_phone
+  notify_service: notify/notify
   heat_mode: input_select.heat_modes
   zones:
     - name: Basement
