@@ -29,6 +29,7 @@ class House(VirtualThermostat):
         self.notify_works = True
         self.dead_relays = set()
         self.sent = []
+        self.calls = []
         self.args = {'heat_mode': 'mode', 'poll_interval_seconds': 60, 'zones': [
             {'name': 'A', 'sensors': ['a1', 'a2'], 'heaters': ['relay_a'], 'coolers': [], 'target_temp': 'target_a'},
             {'name': 'B', 'sensors': ['b1'], 'heaters': ['relay_b'], 'coolers': [], 'target_temp': 'target_b'}]}
@@ -56,6 +57,7 @@ class House(VirtualThermostat):
             raise RuntimeError('no such service')
         if service == 'notify/notify':
             self.sent.append(kwargs['message'])
+        self.calls.append((service, kwargs.get('entity_id')))
 
     def run(self, minutes):
         '''Checks every minute, and returns how many of those minutes relay A was on.'''
@@ -159,6 +161,22 @@ class FailureTests(unittest.TestCase):
         house = House(a1='unavailable', a2='60')
         house.notify_works = False
         self.assertEqual(house.run(30), 30)
+
+    def test_alerts_reach_a_notify_entity_or_action(self):
+        for states, expected in (({'notify.phone': 'unknown'}, ('notify/send_message', 'notify.phone')),
+                                 ({}, ('notify/phone', None))):
+            house = House(a1='unavailable', **states)
+            house.alerts.notify_target = 'notify.phone'
+            house.run(15)
+            self.assertIn(expected, house.calls)
+
+    def test_unsent_alert_is_retried(self):
+        house = House(a1='unavailable')
+        house.notify_works = False
+        house.run(15)
+        house.notify_works = True
+        house.run(5)
+        self.assertEqual(len(house.alerts_about('a1')), 1)
 
     def test_one_zone_crashing_does_not_stop_the_next(self):
         house = House()

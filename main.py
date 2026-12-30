@@ -21,7 +21,7 @@ class VirtualThermostat(hass.Hass):
         self.fallback_target = float(self.args.get('fallback_target_temp', 60))
         self.min_plausible = float(self.args.get('min_plausible_temp', 20))
         self.max_plausible = float(self.args.get('max_plausible_temp', 110))
-        self.alerts = Alerts(self, self.args.get('notify_service', 'notify/notify'),
+        self.alerts = Alerts(self, self.args.get('notify_target', 'notify.notify'),
                              float(self.args.get('alert_repeat_hours', 12)) * 3600)
         self.last_heard_failing_since = None
         self.zones = []

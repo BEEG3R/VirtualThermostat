@@ -35,8 +35,8 @@ virtual_thermostat:
     - sensor_module
     - alerts_module
   poll_interval_seconds: 60
-  # phone alerts, for example notify/mobile_app_your_phone
-  notify_service: notify/notify
+  # where alerts go: a notify entity or a notify action
+  notify_target: notify.andrews_iphone
   heat_mode: input_select.heat_modes
   zones:
     - name: Basement
