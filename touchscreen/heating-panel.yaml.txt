@@ -364,7 +364,7 @@ lvgl:
             scrollable: false
             widgets:
               - label: {align: top_mid, y: 14, text: "Basement", text_font: montserrat_24, text_color: 0xC9D1D9}
-              - label: {id: basement_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48}
+              - label: {id: basement_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48, text_color: 0xFFFFFF}
               - label: {id: basement_state_label, align: top_mid, y: 122, text: "", text_font: montserrat_20}
               - label: {align: top_mid, y: 178, text: "Set to", text_font: montserrat_18, text_color: 0x9AA5B1}
               - label: {id: basement_target_label, align: top_mid, y: 206, text: "--", text_font: montserrat_48}
@@ -401,7 +401,7 @@ lvgl:
             scrollable: false
             widgets:
               - label: {align: top_mid, y: 14, text: "First Floor", text_font: montserrat_24, text_color: 0xC9D1D9}
-              - label: {id: first_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48}
+              - label: {id: first_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48, text_color: 0xFFFFFF}
               - label: {id: first_state_label, align: top_mid, y: 122, text: "", text_font: montserrat_20}
               - label: {align: top_mid, y: 178, text: "Set to", text_font: montserrat_18, text_color: 0x9AA5B1}
               - label: {id: first_target_label, align: top_mid, y: 206, text: "--", text_font: montserrat_48}
@@ -438,7 +438,7 @@ lvgl:
             scrollable: false
             widgets:
               - label: {align: top_mid, y: 14, text: "Second Floor", text_font: montserrat_24, text_color: 0xC9D1D9}
-              - label: {id: second_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48}
+              - label: {id: second_now_label, align: top_mid, y: 60, text: "--", text_font: montserrat_48, text_color: 0xFFFFFF}
               - label: {id: second_state_label, align: top_mid, y: 122, text: "", text_font: montserrat_20}
               - label: {align: top_mid, y: 178, text: "Set to", text_font: montserrat_18, text_color: 0x9AA5B1}
               - label: {id: second_target_label, align: top_mid, y: 206, text: "--", text_font: montserrat_48}
