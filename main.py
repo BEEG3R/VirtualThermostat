@@ -13,6 +13,10 @@ class VirtualThermostat(hass.Hass):
         self.setup_heat_mode_sensor()
         self.interval = self.args['poll_interval_seconds']
         self.log('Found Poll Interval of {0} seconds!'.format(self.interval))
+        # Boiler run lengths. Every value is optional, see the README.
+        self.heat_gap = float(self.args.get('heat_gap_degrees', 0.5))
+        self.min_run = float(self.args.get('min_run_minutes', 15)) * 60
+        self.min_rest = float(self.args.get('min_rest_minutes', 10)) * 60
         # Failure handling. Every value is optional, see the README.
         self.stale_after = float(self.args.get('stale_after_hours', 3)) * 3600
         self.grace = float(self.args.get('grace_minutes', 10)) * 60
@@ -69,11 +73,12 @@ class VirtualThermostat(hass.Hass):
         self.log('Checking all zones...')
         now = self.get_timestamp()
         last_heard = self.read_last_heard(now)
+        boiler_running = self.is_boiler_running()
         for zone in self.zones:
             # one zone failing must never stop the others from being checked
             error = None
             try:
-                zone.check_temperature(now, last_heard)
+                zone.check_temperature(now, last_heard, boiler_running)
             except Exception as e:
                 error = e
                 self.log('Checking zone {0} failed: {1!r}'.format(zone.name, e))
@@ -85,6 +90,14 @@ class VirtualThermostat(hass.Hass):
                            'The heat mode setting is available again.', now)
         self.alerts.flush()
         return
+
+    def is_boiler_running(self) -> bool:
+        # any one zone's relay fires the boiler. Only used to group zones, so carry on without it.
+        try:
+            return any(zone.is_relay_on() for zone in self.zones)
+        except Exception as e:
+            self.log('Could not check whether the boiler is running: {0!r}'.format(e))
+        return False
 
     def read_last_heard(self, now: float) -> dict:
         '''
