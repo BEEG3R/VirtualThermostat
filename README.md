@@ -1,6 +1,15 @@
 # VirtualThermostat
 A HomeAssistant AppDaemon application used to simulate a multi-zone thermostat.
 
+## When heat turns on and off
+Any one zone fires the whole boiler, so the app aims for fewer, longer runs:
+- Heat starts `heat_gap_degrees` below the target and stops the same amount above it.
+- Once on, a zone runs for at least `min_run_minutes`. Once off, it rests for at least `min_rest_minutes`.
+- A zone that is already below its target joins in, without waiting for the full gap, if another zone is heating.
+
+A target change also waits for these minimum times. Turning the heat mode to Off acts on the next check, and timed heat
+for a zone with no good readings keeps its own schedule. No minimum time carries over when the app restarts.
+
 ## When a sensor fails
 A reading is ignored when it is missing, implausible, or when its device has been silent for too long. The zone
 averages the sensors that are left. If none are left, it stays as it is for a grace period, then heats for part of
@@ -13,6 +22,9 @@ All of these settings are optional, and go under `virtual_thermostat` in `virtua
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
+| `heat_gap_degrees` | 0.5 | How far below the target heat starts, and how far above it stops |
+| `min_run_minutes` | 15 | Shortest time a zone heats for |
+| `min_rest_minutes` | 10 | Shortest time a zone stays off before heating again |
 | `notify_target` | `notify.notify` | Where alerts go: a notify entity or a notify action |
 | `alert_repeat_hours` | 12 | How often to repeat an alert while the problem lasts |
 | `stale_after_hours` | 3 | How long a sensor's device can be silent before its reading is ignored |

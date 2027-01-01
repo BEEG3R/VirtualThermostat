@@ -23,6 +23,10 @@ class Zone():
         # when each sensor, and the zone as a whole, stopped giving good readings
         self.bad_since = {}
         self.no_reading_since = None
+        # whether this zone is asking for heat, or None before the first check
+        self.heating = None
+        # when that last changed to follow the target, or None if no minimum time applies
+        self.heating_changed_at = None
         return
 
     def setup_zone(self):
@@ -59,14 +63,18 @@ class Zone():
         self.target_temp_sensor = Setting(self.api, self.target_temp_id, parse_number, self.api.fallback_target)
         return
 
-    def check_temperature(self, now: float, last_heard: dict):
+    def check_temperature(self, now: float, last_heard: dict, boiler_running: bool):
         '''
         Main logic loop to determine if a heater or cooler needs to be turned on.
         This averages the temperature of all trustworthy temp sensors in the zone, compares
         that average to the target temperature specified in Home Assistant, and based on the
         heating mode, toggles a heater or cooler to bring the sensor readings up to 
         (or down to) the target temperature. With no trustworthy sensors, it heats on a timer.
+        boiler_running is whether any zone's relay was on when this round of checks started.
         '''
+        if self.heating is None:
+            # carry on with whatever the relays were doing before the app started
+            self.heating = self.is_relay_on()
         mode = self.heat_mode_sensor.read(now, self.api.grace)
         if mode is None:
             self.api.log('Heat Mode is not known yet. Leaving {0} as it is.'.format(self.name))
@@ -81,7 +89,7 @@ class Zone():
         elif target_temp is None:
             self.api.log('Target for {0} is not known yet. Leaving it as it is.'.format(self.name))
         else:
-            self.compare_to_target(mode, sum(readings) / len(readings), target_temp)
+            self.compare_to_target(mode, sum(readings) / len(readings), target_temp, now, boiler_running)
         self.update_alerts(mode, bool(readings), now)
         return
 
@@ -152,28 +160,51 @@ class Zone():
                                    'The {0} relay "{1}" is responding again.'.format(self.name, name), now)
         return
 
-    def compare_to_target(self, mode: HeatMode, average: float, target_temp: float):
+    def compare_to_target(self, mode: HeatMode, average: float, target_temp: float, now: float, boiler_running: bool):
         self.api.log('{0} has an average temp of {1} where target temp is {2}.'.format(self.name, average, target_temp))
-        if average < target_temp:
-            # turn on the heat, or turn the AC off if the current heat mode allows for it
-            if mode == HeatMode.HEAT or mode == HeatMode.HEATCOOL:
-                self.toggle_heaters(True)
-            if mode == HeatMode.COOL or mode == HeatMode.HEATCOOL:
+        if mode == HeatMode.HEAT or mode == HeatMode.HEATCOOL:
+            self.follow_target(average, target_temp, now, boiler_running)
+        if mode == HeatMode.COOL or mode == HeatMode.HEATCOOL:
+            # heat runs a little past the target, so never cool against it
+            if average < target_temp or self.heating:
                 self.toggle_coolers(False)
-        if average > target_temp:
-            # turn on the AC, or turn off the heat if the current heat mode allows for it
-            if mode == HeatMode.HEAT or mode == HeatMode.HEATCOOL:
-                self.toggle_heaters(False)
-            if mode == HeatMode.COOL or mode == HeatMode.HEATCOOL:
+            elif average > target_temp:
                 self.toggle_coolers(True)
         return
 
-    def toggle_heaters(self, enabled: bool):
-        self.api.log('{0} is {1} the target temperature. Turning {2} all heaters in this zone.'.format(self.name, 'below' if enabled else 'above', 'on' if enabled else 'off'))
-        self.set_heaters(enabled)
+    def follow_target(self, average: float, target_temp: float, now: float, boiler_running: bool):
+        '''
+        Any one zone fires the whole boiler, so this aims for fewer, longer runs. Heat starts a
+        little below the target and stops a little above it, with a minimum time for each.
+        A zone that is already below its target joins in early if the boiler is running anyway.
+        '''
+        wanted = self.heating
+        if average <= target_temp - self.api.heat_gap:
+            wanted = True
+        elif average >= target_temp + self.api.heat_gap:
+            wanted = False
+        elif average < target_temp and boiler_running:
+            wanted = True
+
+        changed_at = self.heating_changed_at
+        if wanted != self.heating:
+            minimum = self.api.min_run if self.heating else self.api.min_rest
+            if changed_at is not None and now - changed_at < minimum:
+                self.api.log('{0} is staying {1} until its minimum time is up.'.format(self.name, 'on' if self.heating else 'off'))
+                wanted = self.heating
+            else:
+                self.api.log('{0} is turning its heat {1}.'.format(self.name, 'on' if wanted else 'off'))
+                changed_at = now
+        self.set_heaters(wanted, changed_at)
         return
 
-    def set_heaters(self, enabled: bool):
+    def is_relay_on(self) -> bool:
+        return any(heater.is_on() for heater in self.heaters)
+
+    def set_heaters(self, enabled: bool, changed_at: float = None):
+        # sent on every check, so that a relay that missed a command gets it again
+        self.heating = enabled
+        self.heating_changed_at = changed_at
         for heater in self.heaters:
             if enabled:
                 heater.turn_on()
@@ -192,11 +223,11 @@ class Zone():
 
     def should_continue_temp_check(self, current_heat_mode: HeatMode) -> bool:
         if current_heat_mode == HeatMode.OFF:
-            self.toggle_heaters(False)
+            self.set_heaters(False)
             self.toggle_coolers(False)
             return False
         if current_heat_mode == HeatMode.HEAT:
             self.toggle_coolers(False)
         if current_heat_mode == HeatMode.COOL:
-            self.toggle_heaters(False)
+            self.set_heaters(False)
         return True

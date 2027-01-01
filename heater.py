@@ -34,5 +34,8 @@ class Heater():
         self.api.log('Asked Heater with id {0} to turn {1}'.format(self.id, wanted))
         return
 
+    def is_on(self) -> bool:
+        return self.api.get_state(self.id) == 'on'
+
     def is_not_responding(self, now: float, grace: float) -> bool:
         return self.mismatch_since is not None and now - self.mismatch_since >= grace
