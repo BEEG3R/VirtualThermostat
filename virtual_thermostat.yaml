@@ -50,18 +50,18 @@ virtual_thermostat:
       sensors:
         - sensor.dining_room_temperature_sensor_temperature_3
         - sensor.kitchen_temperature_sensor_temperature_3
-        - sensor.living_room_temperature_sensor_temperature
+        - sensor.ewelink_snzb_02p_temperature
       heaters:
-        - light.boiler_relay_bank_light_2
+        - light.first_floor_heater
       coolers: []
       target_temp: input_number.first_floor_temperature_target
     - name: "Second Floor"
       sensors:
-        - sensor.ewelink_th01_temperature_2
-        - sensor.ewelink_th01_temperature
+        - sensor.ewelink_th01_temperature_2 # bathroom
+        - sensor.ewelink_th01_temperature # west bedroom
+        #- sensor.east_bedroom_temperature_sensor_temperature AJ office
         - sensor.nursery_temperature_sensor_temperature
-        - sensor.east_bedroom_temperature_sensor_temperature
       heaters:
-        - light.boiler_relay_bank_light
+        - light.second_floor_heater
       coolers: []
       target_temp: input_number.second_floor_temperature_target
