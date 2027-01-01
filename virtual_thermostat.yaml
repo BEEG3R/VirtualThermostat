@@ -14,6 +14,10 @@ cooler_module:
   module: cooler
   global: true
 
+alerts_module:
+  module: alerts
+  global: true
+
 zone_module:
   module: zone
   global: true
@@ -28,32 +32,36 @@ virtual_thermostat:
   dependencies:
     - heat_mode_enum
     - zone_module
+    - sensor_module
+    - alerts_module
   poll_interval_seconds: 60
+  # where alerts go: a notify entity or a notify action
+  notify_target: notify.andrews_iphone
   heat_mode: input_select.heat_modes
   zones:
     - name: Basement
       sensors:
         - sensor.basement_temperature_sensor_temperature_3
+        - sensor.ewelink_th01_temperature # moved from the west bedroom
       heaters:
-        - light.boiler_relay_bank_light_3
+        - light.basement_heater
       coolers: []
       target_temp: input_number.basement_temperature_target
     - name: "First Floor"
       sensors:
         - sensor.dining_room_temperature_sensor_temperature_3
         - sensor.kitchen_temperature_sensor_temperature_3
-        - sensor.living_room_temperature_sensor_temperature
+        - sensor.ewelink_snzb_02p_temperature
       heaters:
-        - light.boiler_relay_bank_light_2
+        - light.first_floor_heater
       coolers: []
       target_temp: input_number.first_floor_temperature_target
     - name: "Second Floor"
       sensors:
-        - sensor.ewelink_th01_temperature_2
-        - sensor.ewelink_th01_temperature
+        - sensor.ewelink_th01_temperature_2 # bathroom
+        - sensor.east_bedroom_temperature_sensor_temperature # AJ office
         - sensor.nursery_temperature_sensor_temperature
-        - sensor.east_bedroom_temperature_sensor_temperature
       heaters:
-        - light.boiler_relay_bank_light
+        - light.second_floor_heater
       coolers: []
       target_temp: input_number.second_floor_temperature_target
