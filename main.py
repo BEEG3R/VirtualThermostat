@@ -24,6 +24,7 @@ class VirtualThermostat(hass.Hass):
         self.alerts = Alerts(self, self.args.get('notify_target', 'notify.notify'),
                              float(self.args.get('alert_repeat_hours', 12)) * 3600)
         self.last_heard_failing_since = None
+        self.known_names = {}
         self.zones = []
 
         # setup all zones listed in the configuration file
@@ -50,6 +51,16 @@ class VirtualThermostat(hass.Hass):
         # AppDaemon's get_now_ts() is hours off when its time zone differs from the system's,
         # which would hide frozen sensors. Home Assistant's timestamps are true UTC, like these.
         return time.time()
+
+    def get_display_name(self, id: str) -> str:
+        '''
+        Returns the entity's name in Home Assistant. Falls back to the last name seen, because a
+        failed entity can lose its name, and then to its id.
+        '''
+        name = self.get_state(id, attribute='friendly_name')
+        if name:
+            self.known_names[id] = str(name)
+        return self.known_names.get(id, id)
 
     def check_all_zones(self, cb_args):
         '''

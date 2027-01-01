@@ -4,7 +4,7 @@ A HomeAssistant AppDaemon application used to simulate a multi-zone thermostat.
 ## When a sensor fails
 A reading is ignored when it is missing, implausible, or when its device has been silent for too long. The zone
 averages the sensors that are left. If none are left, it stays as it is for a grace period, then heats for part of
-every hour until a sensor returns. Alerts go to `notify_target` and to Home Assistant's own notifications.
+every hour until a sensor returns. Alerts use each entity's Home Assistant name, and go to `notify_target` and to Home Assistant's own notifications.
 
 If a target or the heat mode becomes unavailable, the last good value is used. If there has been none since the app
 started, the zone stays as it is for the grace period, then uses `fallback_target_temp` and Heat mode.

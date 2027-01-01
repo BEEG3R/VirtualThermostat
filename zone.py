@@ -89,6 +89,7 @@ class Zone():
         readings = []
         for sensor in self.sensors:
             problem = None
+            name = self.api.get_display_name(sensor.id)
             value = sensor.get_current_value()
             try:
                 reading = parse_number(value)
@@ -106,8 +107,8 @@ class Zone():
                 self.bad_since.setdefault(sensor.id, now)
                 self.api.log('Ignoring sensor {0} because it {1}'.format(sensor.id, problem))
             self.api.alerts.update(sensor.id, problem is not None and now - self.bad_since[sensor.id] >= self.api.grace,
-                                   '{0} sensor {1} {2}. Check its battery.'.format(self.name, sensor.id, problem),
-                                   '{0} sensor {1} is working again.'.format(self.name, sensor.id), now)
+                                   '{0} sensor "{1}" {2}. Check its battery.'.format(self.name, name, problem),
+                                   '{0} sensor "{1}" is working again.'.format(self.name, name), now)
         if readings:
             self.no_reading_since = None
         elif self.no_reading_since is None:
@@ -145,9 +146,10 @@ class Zone():
                                    self.name, self.target_temp_sensor.read(now, self.api.grace)),
                                'The {0} target temperature is available again.'.format(self.name), now)
         for heater in self.heaters:
+            name = self.api.get_display_name(heater.id)
             self.api.alerts.update(heater.id, heater.is_not_responding(now, self.api.grace),
-                                   'The {0} relay {1} is not responding. Its heat may be stuck on or off.'.format(self.name, heater.id),
-                                   'The {0} relay {1} is responding again.'.format(self.name, heater.id), now)
+                                   'The {0} relay "{1}" is not responding. Its heat may be stuck on or off.'.format(self.name, name),
+                                   'The {0} relay "{1}" is responding again.'.format(self.name, name), now)
         return
 
     def compare_to_target(self, mode: HeatMode, average: float, target_temp: float):

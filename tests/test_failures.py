@@ -30,6 +30,7 @@ class House(VirtualThermostat):
         self.dead_relays = set()
         self.sent = []
         self.calls = []
+        self.names = {}
         self.args = {'heat_mode': 'mode', 'poll_interval_seconds': 60, 'zones': [
             {'name': 'A', 'sensors': ['a1', 'a2'], 'heaters': ['relay_a'], 'coolers': [], 'target_temp': 'target_a'},
             {'name': 'B', 'sensors': ['b1'], 'heaters': ['relay_b'], 'coolers': [], 'target_temp': 'target_b'}]}
@@ -39,7 +40,10 @@ class House(VirtualThermostat):
     def listen_state(self, *args): pass
     def run_every(self, *args): pass
     def get_timestamp(self): return self.now
-    def get_state(self, id): return self.states.get(id)
+
+    def get_state(self, id, attribute=None):
+        return self.names.get(id) if attribute == 'friendly_name' else self.states.get(id)
+
     def turn_on(self, id): self.switch(id, 'on')
     def turn_off(self, id): self.switch(id, 'off')
 
@@ -169,6 +173,15 @@ class FailureTests(unittest.TestCase):
             house.alerts.notify_target = 'notify.phone'
             house.run(15)
             self.assertIn(expected, house.calls)
+
+    def test_alerts_use_names_even_after_the_entity_loses_its_name(self):
+        house = House()
+        house.names['a1'] = 'West bedroom'
+        house.run(1)
+        house.names.clear()
+        house.states['a1'] = 'unavailable'
+        house.run(15)
+        self.assertTrue(house.alerts_about('A sensor "West bedroom" has no reading'))
 
     def test_unsent_alert_is_retried(self):
         house = House(a1='unavailable')
