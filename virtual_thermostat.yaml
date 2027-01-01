@@ -42,6 +42,7 @@ virtual_thermostat:
     - name: Basement
       sensors:
         - sensor.basement_temperature_sensor_temperature_3
+        - sensor.ewelink_th01_temperature # moved from the west bedroom
       heaters:
         - light.basement_heater
       coolers: []
@@ -58,8 +59,7 @@ virtual_thermostat:
     - name: "Second Floor"
       sensors:
         - sensor.ewelink_th01_temperature_2 # bathroom
-        - sensor.ewelink_th01_temperature # west bedroom
-        #- sensor.east_bedroom_temperature_sensor_temperature AJ office
+        - sensor.east_bedroom_temperature_sensor_temperature # AJ office
         - sensor.nursery_temperature_sensor_temperature
       heaters:
         - light.second_floor_heater
